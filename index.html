@@ -1,0 +1,935 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+<title>Mission Control — Battle Pass (Crate Reveal + Inventory)</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<style>
+  :root{
+    --bg:#020417; --panel:#071028; --muted:#9fbfdb; --neon:#00baff; --accent:#6ee7b7;
+  }
+  html,body{height:100%}
+  body{margin:0;background:linear-gradient(180deg,#00020a 0%,#04102a 100%);color:#eaf8ff;font-family:Inter,system-ui,Segoe UI,Roboto,Arial;}
+  .panel{ background: linear-gradient(180deg, rgba(255,255,255,0.02), rgba(255,255,255,0.01)); border:1px solid rgba(0,186,255,0.05); box-shadow: 0 10px 30px rgba(0,20,40,0.6); border-radius:12px; }
+  .neon{ color:var(--neon); text-shadow:0 0 12px rgba(0,186,255,0.12); }
+  .muted{ color:var(--muted); font-size:12px; }
+  .glow-btn{ box-shadow:0 10px 30px rgba(0,186,255,0.04); transition:transform .12s ease; }
+  .glow-btn:active{ transform:translateY(1px) scale(.998); }
+  .xp-bar{ transition: width .8s cubic-bezier(.2,.9,.2,1); }
+  .bp-bar{ transition: width .8s cubic-bezier(.2,.9,.2,1); }
+  .loot-card{ border-radius:12px; background: linear-gradient(180deg, rgba(255,255,255,0.015), rgba(255,255,255,0.01)); border:1px solid rgba(0,186,255,0.04); padding:10px; width:120px; min-width:120px; display:flex; flex-direction:column; align-items:center; gap:6px; position:relative; }
+  .loot-glow{ box-shadow:0 10px 30px rgba(0,186,255,0.08); transform:translateY(-2px); }
+  .rarity-common{ border: 2px solid rgba(255,255,255,0.03); }
+  .rarity-rare{ border: 2px solid #7c3aed; }
+  .rarity-epic{ border: 2px solid #00baff; }
+  .rarity-legend{ border: 2px solid #ffd166; }
+  .lock-overlay{ position:absolute; inset:0; display:flex; align-items:center; justify-content:center; background:linear-gradient(180deg, rgba(0,0,0,0.45), rgba(0,0,0,0.6)); border-radius:12px; color:#9fbfdb; font-size:12px; }
+  .expired-overlay{ position:absolute; inset:0; display:flex; align-items:center; justify-content:center; background:linear-gradient(180deg, rgba(20,0,0,0.6), rgba(40,0,0,0.6)); border-radius:12px; color:#ff7b7b; font-size:12px; font-weight:600; }
+  /* Modal layout responsiveness */
+  @media (min-width:640px){
+    .bp-track { display:flex; gap:12px; overflow-x:auto; padding:12px; align-items:center; }
+    .bp-track::-webkit-scrollbar{ height:8px; }
+    .bp-track::-webkit-scrollbar-thumb{ background:rgba(0,186,255,0.06); border-radius:6px; }
+  }
+  @media (max-width:639px){
+    .bp-track { display:grid; grid-auto-rows: auto; gap:12px; padding:12px; }
+  }
+  /* modal animations */
+  .modal-slide-up{ animation: slideUp .28s cubic-bezier(.2,.9,.2,1); }
+  @keyframes slideUp{ from{ transform: translateY(12px); opacity:0 } to{ transform: translateY(0); opacity:1 } }
+  /* crate reveal styles (dark room drop) */
+  .crate-backdrop { position:fixed; inset:0; background: rgba(0,0,0,0.86); z-index:1500; display:flex; align-items:center; justify-content:center; }
+  .crate-stage { width: min(420px, 94%); max-width:760px; position:relative; display:flex; align-items:center; justify-content:center; pointer-events:none; }
+  .crate { width:220px; height:160px; border-radius:12px; background:linear-gradient(180deg,#071228,#0b1630); border: 2px solid rgba(255,255,255,0.04); display:flex; align-items:center; justify-content:center; position:relative; transform-origin:center bottom; }
+  .crate-top { position:absolute; top:0; left:0; right:0; height:50%; background:linear-gradient(180deg,#0e2a45,#06202f); border-bottom:1px solid rgba(255,255,255,0.02); border-top-left-radius:10px; border-top-right-radius:10px; transform-origin:center top; }
+  .crate-bottom { position:absolute; bottom:0; left:0; right:0; height:50%; background:linear-gradient(180deg,#042033,#041926); border-top:1px solid rgba(255,255,255,0.02); border-bottom-left-radius:10px; border-bottom-right-radius:10px; }
+  .crate-lock { position:absolute; top:48%; left:50%; transform:translate(-50%,-50%); width:44px; height:28px; background:rgba(0,0,0,0.35); border-radius:6px; display:flex; align-items:center; justify-content:center; color:var(--muted); font-size:12px; }
+  .crate-light { position:absolute; inset:-20px; pointer-events:none; filter: blur(12px); opacity:0; transition:opacity .28s ease; border-radius:14px; }
+  .particle { position:absolute; width:6px; height:6px; border-radius:50%; opacity:0.95; pointer-events:none; mix-blend-mode:screen; }
+  /* reveal animations (CSS helpers toggled by JS) */
+  .crate-drop { animation: crateDrop .42s cubic-bezier(.2,.9,.2,1); }
+  @keyframes crateDrop { 0%{ transform: translateY(-40vh) scale(.9) rotate(-8deg); opacity:0 } 60%{ transform: translateY(6vh) scale(1.02) rotate(2deg); opacity:1 } 100%{ transform: translateY(0) scale(1) rotate(0); } }
+  .crate-top-open { animation: topOpen .42s cubic-bezier(.2,.9,.2,1) forwards; }
+  @keyframes topOpen { 0%{ transform: translateY(0) rotateX(0deg); } 100%{ transform: translateY(-110%) rotateX(-70deg); } }
+  .crate-boost { animation: boostPulse .5s ease-out forwards; }
+  @keyframes boostPulse { from{ transform: scale(1); filter: blur(0); opacity:1 } to{ transform: scale(1.05); opacity:1 } }
+  .reward-float { position:absolute; bottom:10%; left:50%; transform:translateX(-50%); color:var(--neon); font-weight:800; font-size:20px; opacity:0; transition:all .6s cubic-bezier(.2,.9,.2,1); }
+  /* small helper for inventory */
+  .inv-card{ background: linear-gradient(180deg, rgba(255,255,255,0.015), rgba(255,255,255,0.01)); border:1px solid rgba(0,186,255,0.04); padding:10px; border-radius:10px; display:flex; gap:10px; align-items:center; justify-content:space-between; }
+
+  /* === XP Fly animation styles === */
+  .xp-fly {
+    position: fixed;
+    font-size: 14px;
+    font-weight: 800;
+    color: var(--accent);
+    pointer-events: none;
+    text-shadow: 0 0 10px rgba(0,255,200,0.22);
+    z-index: 9999;
+    transform-origin: center;
+    will-change: transform, opacity;
+  }
+</style>
+</head>
+<body class="min-h-screen">
+
+  <!-- Sticky HUD -->
+  <div id="stickyHUD" class="fixed inset-x-0 top-0 z-40 backdrop-blur-sm bg-[rgba(3,6,14,0.6)] border-b border-[rgba(0,186,255,0.03)] px-4 py-2 flex items-center justify-between gap-4">
+    <div class="flex items-center gap-3">
+      <div class="neon font-extrabold text-sm">Mission Control</div>
+      <div class="muted text-xs hidden sm:block">• Cyber Ops Student</div>
+    </div>
+    <div class="flex items-center gap-3">
+      <div class="text-xs muted">Rank <span id="rankShort">Cadet</span></div>
+      <div class="text-xs muted">Streak <span id="streakShort">0d</span></div>
+      <div class="w-28 bg-[rgba(255,255,255,0.02)] h-2 rounded overflow-hidden">
+        <div id="xpBarMini" class="h-2 xp-bar" style="width:0;background:linear-gradient(90deg,#00baff,#6ee7b7)"></div>
+      </div>
+    </div>
+  </div>
+
+  <div style="padding-top:64px;" class="px-4 py-4 max-w-6xl mx-auto">
+    <div class="grid gap-4 lg:grid-cols-3">
+      <!-- LEFT HUD -->
+      <aside class="panel p-3">
+        <div class="flex items-center justify-between">
+          <div><div class="neon font-semibold">Cyber Ops</div><div class="muted text-xs">Student HUD</div></div>
+          <div class="text-right"><div id="rankLabel" class="text-sm">Rank: Cadet</div><div class="muted text-xs">Streak: <span id="streak">0</span> days</div></div>
+        </div>
+
+        <div class="mt-3">
+          <div class="muted text-xs">XP</div>
+          <div class="w-full bg-[rgba(255,255,255,0.02)] rounded-full h-4 mt-2 overflow-hidden">
+            <div id="xpBar" class="h-4 xp-bar" style="width:0;background:linear-gradient(90deg,#00baff,#6ee7b7)"></div>
+          </div>
+          <div class="flex items-center justify-between mt-2 text-xs muted">
+            <div id="xpText">0 XP</div>
+            <div id="levelText">Lvl 0 • 0/100</div>
+          </div>
+        </div>
+
+        <div class="mt-4">
+          <div class="muted text-xs">Battle Pass</div>
+          <div class="w-full bg-[rgba(255,255,255,0.02)] rounded-full h-3 mt-2 overflow-hidden">
+            <div id="bpBar" class="h-3 bp-bar" style="width:0;background:linear-gradient(90deg,#7c3aed,#00baff)"></div>
+          </div>
+          <div class="flex items-center justify-between mt-2 text-xs muted">
+            <div id="bpText">0 / 500</div>
+            <div class="badge" id="bpPercent">0%</div>
+          </div>
+        </div>
+
+        <div class="mt-4 flex gap-2">
+          <button id="openBP" class="glow-btn flex-1 px-3 py-2 rounded bg-[#002236] text-sm">Battle Pass</button>
+          <button id="openInventory" class="glow-btn px-3 py-2 rounded bg-[#002236] text-sm">Inventory</button>
+        </div>
+      </aside>
+
+      <!-- MAIN (simple context) -->
+      <main class="lg:col-span-2 space-y-4">
+        <section class="panel p-3">
+          <form id="missionForm" class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+            <div class="sm:col-span-2">
+              <label class="muted text-xs">Mission</label>
+              <input id="title" placeholder="Finish physics lab report" class="w-full mt-1 rounded px-3 py-2 bg-[rgba(255,255,255,0.02)] border border-[rgba(0,186,255,0.02)] text-sm" />
+            </div>
+            <div>
+              <label class="muted text-xs">Due</label>
+              <input id="due" type="date" class="w-full mt-1 rounded px-3 py-2 bg-[rgba(255,255,255,0.02)] text-sm" />
+            </div>
+
+            <div>
+              <label class="muted text-xs">Difficulty</label>
+              <select id="difficulty" class="w-full mt-1 rounded px-3 py-2 bg-[rgba(255,255,255,0.02)] text-sm">
+                <option value="low">Low (10 XP)</option>
+                <option value="medium">Medium (25 XP)</option>
+                <option value="high">High (50 XP)</option>
+              </select>
+            </div>
+
+            <div>
+              <label class="muted text-xs">Subject</label>
+              <select id="subject" class="w-full mt-1 rounded px-3 py-2 bg-[rgba(255,255,255,0.02)] text-sm">
+                <option value="general">General</option>
+                <option value="math">Math</option>
+                <option value="science">Science</option>
+                <option value="english">English</option>
+                <option value="ict">ICT</option>
+                <option value="other">Other</option>
+              </select>
+            </div>
+
+            <div class="sm:col-span-3 flex gap-2 justify-end mt-2">
+              <button type="submit" class="glow-btn bg-gradient-to-r from-[#003a5a] to-[#005f85] px-4 py-2 rounded text-sm">Deploy</button>
+              <button id="clearAll" type="button" class="px-3 py-2 rounded bg-[rgba(255,255,255,0.02)] text-sm">Clear</button>
+            </div>
+          </form>
+        </section>
+
+        <section class="panel p-3">
+          <div class="flex items-center justify-between">
+            <div class="neon font-semibold">Study Combat Mode</div>
+            <div class="muted text-xs">Focus sessions</div>
+          </div>
+          <div class="mt-3 grid grid-cols-1 sm:grid-cols-3 gap-2">
+            <div class="text-center">
+              <div id="timerDisplay" class="text-2xl font-bold neon">00:00</div>
+              <div class="muted text-xs" id="timerStatus">Idle</div>
+            </div>
+            <div class="flex justify-center gap-2">
+              <select id="sessionLength" class="rounded px-3 py-2 bg-[rgba(255,255,255,0.02)] text-sm">
+                <option value="25">25 min</option>
+                <option value="45">45 min</option>
+                <option value="60">60 min</option>
+                <option value="15">15 min</option>
+              </select>
+              <div class="muted text-xs" id="sessionBonusSmall">+25%</div>
+            </div>
+            <div class="flex justify-end gap-2">
+              <button id="startBtn" class="px-3 py-2 rounded bg-[#006b9a] text-sm">Deploy</button>
+              <button id="pauseBtn" class="px-3 py-2 rounded bg-[#0f2f3f] text-sm">Pause</button>
+              <button id="resetBtn" class="px-3 py-2 rounded bg-[#0f2f3f] text-sm">Abort</button>
+            </div>
+          </div>
+        </section>
+
+        <section class="panel p-3">
+          <div class="flex items-center justify-between">
+            <div class="neon font-semibold">Missions</div>
+            <div class="muted text-xs">Tap to complete • Hold to delete</div>
+          </div>
+          <ul id="missions" class="mt-3 space-y-2"></ul>
+          <div id="emptyMsg" class="muted text-xs mt-2">No missions — deploy your first mission</div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <!-- BP Modal -->
+  <div id="bpModal" class="fixed inset-0 z-50 hidden items-center justify-center">
+    <div class="absolute inset-0 bg-black/60" id="bpBackdrop"></div>
+    <div class="relative z-50 modal-slide-up max-w-4xl w-full mx-4">
+      <div class="panel p-4">
+        <div class="flex items-center justify-between">
+          <div>
+            <div class="neon font-bold">Battle Pass — Season 1</div>
+            <div class="muted text-xs">Earn XP and claim limited rewards (24h expiry after unlock)</div>
+          </div>
+          <div class="flex items-center gap-2">
+            <div class="muted text-xs" id="bpDetail">0 / 500 XP</div>
+            <button id="closeBP" class="px-3 py-2 rounded bg-[rgba(255,255,255,0.02)]">Close</button>
+          </div>
+        </div>
+
+        <div class="mt-4">
+          <div class="w-full bg-[rgba(255,255,255,0.02)] h-3 rounded overflow-hidden">
+            <div id="bpBarModal" class="h-3 bp-bar" style="width:0;background:linear-gradient(90deg,#7c3aed,#00baff)"></div>
+          </div>
+
+          <div class="mt-4 bp-track" id="bpTrack"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Crate Reveal Dark Room -->
+  <div id="crateOverlay" class="crate-backdrop hidden" aria-hidden="true">
+    <div class="crate-stage">
+      <div id="crateLight" class="crate-light" style="background: radial-gradient(circle, rgba(0,186,255,0.16), rgba(0,0,0,0)); border-radius:14px;"></div>
+      <div id="crate" class="crate">
+        <div id="crateTop" class="crate-top"></div>
+        <div id="crateBottom" class="crate-bottom"></div>
+        <div id="crateLock" class="crate-lock">LOCK</div>
+        <div id="rewardFloat" class="reward-float">REWARD</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Inventory Modal -->
+  <div id="invModal" class="fixed inset-0 z-50 hidden items-center justify-center">
+    <div class="absolute inset-0 bg-black/60"></div>
+    <div class="relative z-50 max-w-3xl w-full mx-4">
+      <div class="panel p-4">
+        <div class="flex items-center justify-between">
+          <div><div class="neon font-bold">Cosmetics Inventory</div><div class="muted text-xs">Preview & Equip your unlocked items</div></div>
+          <div><button id="closeInv" class="px-3 py-2 rounded bg-[rgba(255,255,255,0.02)]">Close</button></div>
+        </div>
+        <div class="mt-4 space-y-3" id="invList"></div>
+      </div>
+    </div>
+  </div>
+
+<script>
+/* ==========================
+   State, Config & Helpers
+   ========================== */
+const SEASON_GOAL = 500;
+const EXPIRY_MS = 24 * 60 * 60 * 1000; // 24 hours
+const DEFAULT = {
+  xp:0, streak:0, lastCompleted:null, missions:[], bpClaims:{}, bpUnlocks:{}, // bpUnlocks: tierId -> unlockTime ISO
+  cosmetics:[], equipped:null, study:{sessionStreak:0, lastSessionDate:null}, subjectXP:{}, buffs:{xpBoost:1}
+};
+const XP_MAP = { low:10, medium:25, high:50 };
+const LEVEL_STEP = 100;
+
+// Battle Pass tiers (12 tiers) with rarity and cosmetics/xp payloads
+const BP_TIERS = [
+  { id:'bp01', xp:10,  title:'XP +3',  type:'xp', payload:{xp:3}, rarity:'common' },
+  { id:'bp02', xp:25,  title:'Neon Decal', type:'cosmetic', payload:{name:'Neon Decal'}, rarity:'rare' },
+  { id:'bp03', xp:40,  title:'XP +5',  type:'xp', payload:{xp:5}, rarity:'common' },
+  { id:'bp04', xp:65,  title:'Operator Patch', type:'cosmetic', payload:{name:'Patch: Cyber Fox'}, rarity:'rare' },
+  { id:'bp05', xp:85,  title:'XP +7',  type:'xp', payload:{xp:7}, rarity:'epic' },
+  { id:'bp06', xp:110, title:'Weapon Camo', type:'cosmetic', payload:{name:'Camo: Azure'}, rarity:'epic' },
+  { id:'bp07', xp:140, title:'XP +10', type:'xp', payload:{xp:10}, rarity:'epic' },
+  { id:'bp08', xp:180, title:'Badge: Night', type:'cosmetic', payload:{name:'Badge: Night Operative'}, rarity:'rare' },
+  { id:'bp09', xp:220, title:'XP +12', type:'xp', payload:{xp:12}, rarity:'epic' },
+  { id:'bp10', xp:300, title:'Operator Namecard', type:'cosmetic', payload:{name:'Namecard: Neonwave'}, rarity:'legend' },
+  { id:'bp11', xp:360, title:'XP +15', type:'xp', payload:{xp:15}, rarity:'legend' },
+  { id:'bp12', xp:450, title:'Legendary Camo', type:'cosmetic', payload:{name:'Camo: Starfall'}, rarity:'legend' }
+];
+
+// persistence
+function loadState(){ return JSON.parse(localStorage.getItem('mc_bp_claims_v2') || JSON.stringify(DEFAULT)); }
+function saveState(s){ localStorage.setItem('mc_bp_claims_v2', JSON.stringify(s)); }
+const state = loadState();
+
+// web audio & haptics
+const audioCtx = (typeof AudioContext !== 'undefined') ? new AudioContext() : null;
+function tone(freq,len=0.12,type='sine',gain=0.06){
+  try{
+    if(!audioCtx) return;
+    const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+    o.type = type; o.frequency.value = freq;
+    g.gain.value = 0; o.connect(g); g.connect(audioCtx.destination);
+    o.start();
+    g.gain.linearRampToValueAtTime(gain, audioCtx.currentTime + 0.01);
+    g.gain.exponentialRampToValueAtTime(0.0001, audioCtx.currentTime + len);
+    o.stop(audioCtx.currentTime + len + 0.02);
+  }catch(e){}
+}
+function smallPing(){ tone(880,0.12,'sine',0.06); tone(1320,0.06,'sine',0.03); }
+function claimSound(){ tone(560,0.16,'triangle',0.12); tone(760,0.12,'sine',0.06); }
+function vibrate(p){ try{ if(navigator.vibrate) navigator.vibrate(p); }catch(e){} }
+
+// DOM refs
+const openBP = document.getElementById('openBP');
+const bpModal = document.getElementById('bpModal');
+const bpBackdrop = document.getElementById('bpBackdrop');
+const closeBP = document.getElementById('closeBP');
+const bpTrack = document.getElementById('bpTrack');
+const bpBarModal = document.getElementById('bpBarModal');
+const bpDetail = document.getElementById('bpDetail');
+const bpBarLeft = document.getElementById('bpBar');
+const bpText = document.getElementById('bpText');
+const bpPercent = document.getElementById('bpPercent');
+
+const openInventory = document.getElementById('openInventory');
+const invModal = document.getElementById('invModal');
+const closeInv = document.getElementById('closeInv');
+const invList = document.getElementById('invList');
+
+const crateOverlay = document.getElementById('crateOverlay');
+const crate = document.getElementById('crate');
+const crateTop = document.getElementById('crateTop');
+const crateLock = document.getElementById('crateLock');
+const crateLight = document.getElementById('crateLight');
+const rewardFloat = document.getElementById('rewardFloat');
+
+// small app refs
+const xpBar = document.getElementById('xpBar');
+const xpBarMini = document.getElementById('xpBarMini');
+const xpText = document.getElementById('xpText');
+const levelText = document.getElementById('levelText');
+const rankLabel = document.getElementById('rankLabel');
+const rankShort = document.getElementById('rankShort');
+const streak = document.getElementById('streak');
+const streakShort = document.getElementById('streakShort');
+const missionsEl = document.getElementById('missions');
+const emptyMsg = document.getElementById('emptyMsg');
+
+const missionForm = document.getElementById('missionForm');
+const titleInput = document.getElementById('title');
+const dueInput = document.getElementById('due');
+const difficultyEl = document.getElementById('difficulty');
+const subjectEl = document.getElementById('subject');
+const clearAll = document.getElementById('clearAll');
+
+// utils
+function computeLevel(xp){ const lvl = Math.floor(xp/LEVEL_STEP); return {level: lvl, current: xp % LEVEL_STEP, required: LEVEL_STEP}; }
+function clamp(v,a,b){ return Math.max(a, Math.min(b, v)); }
+function daysBetween(a,b){ if(!a||!b) return Infinity; const da=new Date(a), db=new Date(b); da.setHours(0,0,0,0); db.setHours(0,0,0,0); return Math.round((db-da)/(1000*60*60*24)); }
+function escapeHtml(s){ return (s+'').replace(/[&<"'>]/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#039;'}[m])); }
+
+// === XP Fly helper ===
+function spawnXPFly(amount, originEl){
+  try{
+    smallPing(); vibrate([15]);
+    const target = xpBarMini;
+    const originRect = originEl ? originEl.getBoundingClientRect() : { left: window.innerWidth/2, top: window.innerHeight/2, width:0, height:0 };
+    const targetRect = target.getBoundingClientRect();
+
+    const el = document.createElement('div');
+    el.className = 'xp-fly';
+    el.textContent = `+${amount} XP`;
+
+    // initial position = origin center
+    const startX = originRect.left + (originRect.width/2);
+    const startY = originRect.top + (originRect.height/2);
+    el.style.left = `${startX}px`;
+    el.style.top = `${startY}px`;
+    el.style.opacity = '1';
+    document.body.appendChild(el);
+
+    // compute delta to target center (we'll animate translate)
+    const endX = targetRect.left + (targetRect.width/2);
+    const endY = targetRect.top + (targetRect.height/2);
+    const dx = endX - startX;
+    const dy = endY - startY;
+
+    const timing = { duration: 850, easing: 'cubic-bezier(.2,.9,.2,1)', fill: 'forwards' };
+    // keyframes with translate3d and scale
+    el.animate([
+      { transform: 'translate3d(0,0,0) scale(1)', opacity: 1 },
+      { transform: `translate3d(${dx}px, ${dy}px, 0) scale(1.25)`, opacity: 0.95 },
+      { transform: `translate3d(${dx}px, ${dy - 18}px, 0) scale(.6)`, opacity: 0 }
+    ], timing);
+
+    // remove after animation
+    setTimeout(()=> {
+      el.remove();
+    }, timing.duration + 40);
+  }catch(e){ console.error('spawnXPFly failed', e); }
+}
+
+// BP helpers
+function seasonPercent(){ return clamp(Math.round((state.xp / SEASON_GOAL) * 100), 0, 100); }
+function seasonText(){ return `${Math.min(state.xp, SEASON_GOAL)} / ${SEASON_GOAL} XP`; }
+function isUnlocked(tier){ return state.xp >= tier.xp; }
+function isClaimed(tier){ return !!state.bpClaims[tier.id]; }
+function isExpired(tier){
+  // expired if unlockedTime exists and (now - unlockTime) > EXPIRY_MS and not claimed
+  const ut = state.bpUnlocks && state.bpUnlocks[tier.id];
+  if(!ut) return false;
+  if(isClaimed(tier)) return false;
+  return (Date.now() - new Date(ut).getTime()) > EXPIRY_MS;
+}
+
+// render BP loot card
+function buildLootCard(tier){
+  const wrapper = document.createElement('div');
+  wrapper.className = 'relative center';
+  wrapper.style.minWidth = '120px';
+  const card = document.createElement('div');
+  card.className = 'loot-card center';
+  const rarityClass = tier.rarity === 'rare' ? 'rarity-rare' : tier.rarity === 'epic' ? 'rarity-epic' : tier.rarity === 'legend' ? 'rarity-legend' : 'rarity-common';
+  card.classList.add(rarityClass);
+  card.innerHTML = `
+    <div style="height:56px; width:76px; border-radius:8px; background:linear-gradient(90deg, rgba(255,255,255,0.02), rgba(255,255,255,0.01)); display:flex; align-items:center; justify-content:center; font-weight:700; color:var(--neon)">CRATE</div>
+    <div style="font-size:13px; font-weight:700; color:#eaf8ff; text-align:center;">${escapeHtml(tier.title)}</div>
+    <div style="font-size:11px; color:var(--muted)">${tier.xp} XP</div>
+  `;
+  wrapper.appendChild(card);
+
+  const unlocked = isUnlocked(tier);
+  const claimed = isClaimed(tier);
+  const expired = isExpired(tier);
+
+  if(!unlocked){
+    const overlay = document.createElement('div');
+    overlay.className = 'lock-overlay';
+    overlay.innerHTML = `<div class="center"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" style="margin-right:6px;"><path d="M6 10V8a6 6 0 0112 0v2" stroke="#9fbfdb" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/><rect x="4" y="10" width="16" height="10" rx="2" stroke="#9fbfdb" stroke-width="1.6"/></svg>Locked</div>`;
+    wrapper.appendChild(overlay);
+  } else if(expired){
+    const overlay = document.createElement('div');
+    overlay.className = 'expired-overlay';
+    overlay.textContent = 'Expired';
+    wrapper.appendChild(overlay);
+  } else {
+    if(claimed){
+      const claimedNode = document.createElement('div');
+      claimedNode.className = 'absolute -top-3 right-0 bg-[rgba(0,186,255,0.06)] px-2 py-1 rounded text-xs';
+      claimedNode.textContent = 'Claimed';
+      wrapper.appendChild(claimedNode);
+    } else {
+      const btn = document.createElement('button');
+      btn.className = 'mt-2 px-2 py-1 rounded bg-[#006b9a] text-xs text-white';
+      btn.textContent = 'Claim';
+      // pass button as origin element so XP flies from it when reward is XP
+      btn.addEventListener('click', e => {
+        e.stopPropagation();
+        claimTierWithAnimation(tier.id, btn);
+      });
+      wrapper.appendChild(btn);
+
+      // show unlock countdown if unlocked
+      if(state.bpUnlocks && state.bpUnlocks[tier.id]){
+        const ut = new Date(state.bpUnlocks[tier.id]).getTime();
+        const remain = Math.max(0, EXPIRY_MS - (Date.now() - ut));
+        const label = document.createElement('div');
+        label.className = 'muted text-xs mt-1';
+        label.textContent = `Expires in ${msToHMS(remain)}`;
+        wrapper.appendChild(label);
+      }
+    }
+  }
+
+  return wrapper;
+}
+
+// render BP track & modal
+function renderBPTrack(){
+  bpTrack.innerHTML = '';
+  BP_TIERS.forEach(t => {
+    bpTrack.appendChild(buildLootCard(t));
+  });
+  bpBarModal.style.width = seasonPercent() + '%';
+  bpDetail.textContent = seasonText();
+  bpBarLeft.style.width = seasonPercent() + '%';
+  bpText.textContent = seasonText();
+  bpPercent.textContent = seasonPercent() + '%';
+}
+
+// helper: ms to H:MM:SS or Dd Hh
+function msToHMS(ms){
+  if(ms <=0) return '0s';
+  const s = Math.floor(ms/1000);
+  const h = Math.floor(s/3600);
+  const m = Math.floor((s % 3600)/60);
+  const sec = s % 60;
+  if(h>24){
+    const d = Math.floor(h/24);
+    return `${d}d`;
+  }
+  if(h>0) return `${h}h ${m}m`;
+  if(m>0) return `${m}m ${sec}s`;
+  return `${sec}s`;
+}
+
+// claim logic with animation and unlock expiry handling
+function claimTierWithAnimation(tierId, originEl){
+  const tier = BP_TIERS.find(t=>t.id===tierId);
+  if(!tier) return;
+  // check unlocked and not expired and not claimed
+  if(!isUnlocked(tier)){ alert('Tier locked. Earn more XP.'); return; }
+  if(isClaimed(tier)){ alert('Already claimed.'); return; }
+  if(isExpired(tier)){ alert('Tier has expired.'); return; }
+
+  // open crate reveal animation. After reveal, apply reward
+  openCrateReveal(tier).then(() => {
+    // apply reward
+    state.bpClaims = state.bpClaims || {};
+    state.bpClaims[tier.id] = true;
+    if(tier.type === 'cosmetic' && tier.payload && tier.payload.name){
+      state.cosmetics = state.cosmetics || [];
+      if(!state.cosmetics.includes(tier.payload.name)) state.cosmetics.push(tier.payload.name);
+      // auto-equip if nothing equipped
+      if(!state.equipped) state.equipped = tier.payload.name;
+    } else if(tier.type === 'xp' && tier.payload && tier.payload.xp){
+      state.xp = (state.xp || 0) + tier.payload.xp;
+      // visual XP fly from origin button (if available)
+      spawnXPFly(tier.payload.xp, originEl || crate);
+    }
+    // persist and refresh
+    saveState(state);
+    claimSound(); vibrate([40]);
+    renderAll();
+    renderBPTrack();
+    openInventoryModal(); // immediately show inventory so user sees cosmetic (optional)
+  }).catch(err=>{
+    console.error('Claim cancelled or failed', err);
+  });
+}
+
+/* ================
+   Crate Reveal Flow
+   Dark Room Drop (A) chosen
+   ================ */
+function openCrateReveal(tier){
+  return new Promise((resolve, reject) => {
+    // show overlay
+    crateOverlay.classList.remove('hidden');
+    // reset styles
+    crate.classList.remove('crate-drop'); crateTop.classList.remove('crate-top-open'); crate.classList.remove('crate-boost');
+    crateLight.style.opacity = '0';
+    rewardFloat.style.opacity = '0';
+    crateLock.textContent = 'LOCK';
+    // apply drop animation
+    setTimeout(()=> {
+      crate.classList.add('crate-drop');
+      smallPing();
+      vibrate([20]);
+    }, 30);
+
+    // after drop, open lock
+    setTimeout(()=> {
+      crateLock.textContent = '';
+      // top opens
+      crateTop.classList.add('crate-top-open');
+      // light pulse
+      crateLight.style.opacity = '1';
+      // particle burst
+      burstParticles(tier.rarity);
+      // boost crate
+      crate.classList.add('crate-boost');
+      // show reward text
+      rewardFloat.textContent = tier.type === 'cosmetic' ? (tier.payload.name || tier.title) : `+${tier.payload.xp} XP`;
+      rewardFloat.style.opacity = '1';
+      rewardFloat.style.transform = 'translateX(-50%) translateY(-30px)';
+      // sound sequence
+      smallPing();
+      setTimeout(()=> tone(420,0.12,'sine',0.06), 120);
+    }, 520);
+
+    // finalize reveal: show reward for 900ms then resolve
+    setTimeout(()=> {
+      // pop effect & close top
+      claimSound();
+      vibrate([30]);
+      // cleanup: hide overlay after a pause
+      setTimeout(()=> {
+        crateOverlay.classList.add('hidden');
+        // ensure reward text fades
+        rewardFloat.style.opacity = '0';
+        // resolve
+        resolve();
+      }, 700);
+    }, 1400);
+  });
+}
+
+// particle burst (simple DOM circles)
+function burstParticles(rarity){
+  const colors = { common:'#cbd5e1', rare:'#00baff', epic:'#7c3aed', legend:'#ffd166' };
+  const color = colors[rarity] || colors.common;
+  const stage = document.querySelector('.crate-stage');
+  for(let i=0;i<18;i++){
+    const p = document.createElement('div');
+    p.className = 'particle';
+    p.style.background = color;
+    p.style.left = '50%'; p.style.top = '48%';
+    stage.appendChild(p);
+    // animate with JS
+    const angle = Math.random()*Math.PI*2;
+    const dist = 80 + Math.random()*120;
+    const dx = Math.cos(angle)*dist; const dy = Math.sin(angle)*dist;
+    p.animate([
+      { transform:`translate(-50%,-50%) translate(0px,0px) scale(1)`, opacity:1 },
+      { transform:`translate(-50%,-50%) translate(${dx}px,${dy}px) scale(.4)`, opacity:0 }
+    ], { duration: 700 + Math.random()*300, easing:'cubic-bezier(.2,.9,.2,1)' });
+    setTimeout(()=> p.remove(), 1100);
+  }
+}
+
+/* ================
+   Inventory modal
+   ================ */
+function openInventoryModal(){
+  renderInventory();
+  invModal.classList.remove('hidden');
+  invModal.classList.add('flex');
+  document.body.style.overflow = 'hidden';
+}
+function closeInventoryModal(){
+  invModal.classList.add('hidden');
+  document.body.style.overflow = '';
+}
+function renderInventory(){
+  invList.innerHTML = '';
+  const list = state.cosmetics || [];
+  if(list.length === 0){
+    invList.innerHTML = `<div class="muted text-sm">No cosmetics unlocked yet.</div>`;
+    return;
+  }
+  list.forEach(name => {
+    const el = document.createElement('div');
+    el.className = 'inv-card';
+    el.innerHTML = `
+      <div>
+        <div class="font-semibold">${escapeHtml(name)}</div>
+        <div class="muted text-xs">Equipped: ${state.equipped === name ? 'Yes' : 'No'}</div>
+      </div>
+      <div class="flex gap-2 items-center">
+        <button class="px-3 py-1 rounded bg-[#003a5a] text-sm equipBtn">${state.equipped===name ? 'Equipped' : 'Equip'}</button>
+      </div>
+    `;
+    el.querySelector('.equipBtn').addEventListener('click', ()=>{
+      state.equipped = name;
+      saveState(state);
+      renderInventory();
+      renderAll();
+      smallPing(); vibrate([20]);
+    });
+    invList.appendChild(el);
+  });
+}
+
+/* ================
+   Missions / MVP small system (reuse)
+   ================ */
+function renderHUD(){
+  document.getElementById('xpText').textContent = `${state.xp} XP`;
+  const lv = computeLevel(state.xp);
+  levelText.textContent = `Lvl ${lv.level} • ${lv.current}/${lv.required}`;
+  const pct = Math.round((lv.current / lv.required) * 100);
+  xpBar.style.width = pct + '%';
+  xpBarMini.style.width = pct + '%';
+  rankLabel.textContent = `Rank: ${rankForLevel(lv.level)}`;
+  rankShort.textContent = rankForLevel(lv.level);
+  streak.textContent = state.streak || 0;
+  streakShort.textContent = (state.streak || 0)+'d';
+  const seasonPct = clamp(Math.round((state.xp / SEASON_GOAL) * 100), 0, 100);
+  document.getElementById('bpBar').style.width = seasonPct + '%';
+  document.getElementById('bpText').textContent = `${Math.min(state.xp, SEASON_GOAL)} / ${SEASON_GOAL}`;
+  document.getElementById('bpPercent').textContent = seasonPct + '%';
+}
+function rankForLevel(lvl){ if(lvl<2) return 'Cadet'; if(lvl<5) return 'Specialist'; if(lvl<10) return 'Sergeant'; if(lvl<20) return 'Lieutenant'; return 'Commander'; }
+
+function renderMissions(){
+  missionsEl.innerHTML = '';
+  if(!state.missions || state.missions.length === 0){ emptyMsg.style.display = 'block'; return; } else emptyMsg.style.display = 'none';
+  state.missions.forEach((m, idx) => {
+    const li = document.createElement('li');
+    li.className = 'p-3 rounded border border-[rgba(0,186,255,0.03)] flex items-center justify-between';
+    li.innerHTML = `
+      <div class="flex items-start gap-3 w-4/5">
+        <button data-idx="${idx}" class="completeBtn px-3 py-1 rounded ${m.done ? 'bg-[#007aaf] text-white' : 'bg-[rgba(0,30,44,0.6)] text-[#bfefff]'} text-xs">${m.done ? 'COMPLETED' : 'DEPLOY'}</button>
+        <div class="w-full">
+          <div class="font-semibold text-sm text-[#e6f8ff]">${escapeHtml(m.title)}</div>
+          <div class="muted text-xs mt-1">Due: ${m.due ? m.due : '—'} • ${m.difficulty.toUpperCase()} • ${m.subject.toUpperCase()}</div>
+        </div>
+      </div>
+      <div class="flex items-center gap-2">
+        <div class="muted text-xs">${m.xp} XP</div>
+        <button data-del="${idx}" class="delBtn text-xs px-2 py-1 rounded bg-[rgba(255,255,255,0.02)]">Delete</button>
+      </div>
+    `;
+    const delBtn = li.querySelector('.delBtn');
+    let holdTimer = null;
+    delBtn.addEventListener('touchstart', ()=>{ holdTimer = setTimeout(()=> deleteMission(idx), 700); });
+    delBtn.addEventListener('touchend', ()=>{ if(holdTimer) clearTimeout(holdTimer); });
+    delBtn.addEventListener('click', ()=>{ if(confirm('Delete mission?')) deleteMission(idx); });
+    // pass the button as origin for XP fly
+    const completeBtn = li.querySelector('.completeBtn');
+    completeBtn.addEventListener('click', ()=> toggleComplete(idx, completeBtn));
+    missionsEl.appendChild(li);
+  });
+}
+
+function addMission(title, due, difficulty, subject){
+  const xp = XP_MAP[difficulty] || 10;
+  state.missions.push({ title, due, difficulty, subject, xp, done:false, createdAt: new Date().toISOString() });
+  saveState(state); renderAll();
+  showFloatingText('Mission deployed');
+}
+function deleteMission(i){ state.missions.splice(i,1); saveState(state); renderAll(); showFloatingText('Mission deleted'); }
+
+function toggleComplete(i, originEl){
+  const m = state.missions[i];
+  if(!m) return;
+  if(m.done){ m.done = false; saveState(state); renderAll(); return; }
+  m.done = true;
+  const base = m.xp;
+  // award XP immediately (we keep award simple; BP unlock logic tied to state.xp)
+  const gained = Math.round(base * (state.buffs.xpBoost || 1));
+  state.xp = (state.xp || 0) + gained;
+
+  // spawn XP fly from origin element
+  try{ spawnXPFly(gained, originEl); }catch(e){}
+
+  const today = new Date().toISOString();
+  if(!state.lastCompleted) state.streak = 1;
+  else {
+    const diff = daysBetween(state.lastCompleted, today);
+    if(diff === 1) state.streak = (state.streak || 0) + 1;
+    else if(diff === 0) {}
+    else state.streak = 1;
+  }
+  state.lastCompleted = today;
+  // check for unlocks: any tiers newly unlocked get unlockTime set
+  BP_TIERS.forEach(t => {
+    if(isUnlocked(t) && !state.bpUnlocks[t.id]){
+      state.bpUnlocks = state.bpUnlocks || {};
+      state.bpUnlocks[t.id] = new Date().toISOString();
+      // show a brief hint
+      showFloatingText(`Tier unlocked: ${t.title} (24h)`);
+      smallPing(); vibrate([20]);
+    }
+  });
+
+  saveState(state);
+  renderAll();
+}
+
+function clamp(v,a,b){ return Math.max(a, Math.min(b, v)); }
+
+/* ================
+   Modal & UI hooks
+   ================ */
+openBP.addEventListener('click', ()=> {
+  renderBPTrack();
+  bpModal.classList.remove('hidden'); bpModal.classList.add('flex');
+  document.body.style.overflow = 'hidden';
+});
+closeBP.addEventListener('click', ()=> { bpModal.classList.add('hidden'); document.body.style.overflow = ''; });
+bpBackdrop.addEventListener('click', ()=> { bpModal.classList.add('hidden'); document.body.style.overflow = ''; });
+
+openInventory.addEventListener('click', ()=> openInventoryModal());
+closeInv.addEventListener('click', ()=> closeInventoryModal());
+
+missionForm.addEventListener('submit', e => {
+  e.preventDefault();
+  const title = titleInput.value.trim();
+  const due = dueInput.value || null;
+  const difficulty = difficultyEl.value;
+  const subject = subjectEl.value || 'general';
+  if(!title) return alert('Please enter a mission title');
+  addMission(title, due, difficulty, subject);
+  titleInput.value=''; dueInput.value=''; difficultyEl.value='low'; subjectEl.value='general';
+});
+
+clearAll.addEventListener('click', ()=> {
+  if(!confirm('Clear all local data?')) return;
+  localStorage.removeItem('mc_bp_claims_v2');
+  Object.assign(state, JSON.parse(JSON.stringify(DEFAULT)));
+  saveState(state);
+  renderAll();
+});
+
+/* ================
+   Floating text helper
+   ================ */
+function showFloatingText(text){
+  const el = document.createElement('div');
+  el.className = 'fixed left-1/2 transform -translate-x-1/2 top-28 bg-[rgba(0,30,40,0.85)] text-[#bfefff] px-4 py-2 rounded z-60';
+  el.textContent = text;
+  document.body.appendChild(el);
+  setTimeout(()=> el.remove(), 1600);
+}
+
+/* ================
+   Inventory rendering (simple)
+   ================ */
+function renderAll(){
+  renderHUD();
+  renderMissions();
+  renderBPTrack();
+}
+function renderInventory(){ renderInventory(); } // kept for compatibility though openInventoryModal uses renderInventory()
+
+/* ================
+   Periodic housekeeping:
+   - expire unlocked tiers older than 24h
+   - refresh countdown labels every 10s when BP modal open
+   ================ */
+function expireCheck(){
+  if(!state.bpUnlocks) return;
+  let changed=false;
+  Object.keys(state.bpUnlocks).forEach(tid => {
+    if(state.bpClaims && state.bpClaims[tid]) return; // already claimed
+    const ut = new Date(state.bpUnlocks[tid]).getTime();
+    if(Date.now() - ut > EXPIRY_MS){
+      // mark expired by deleting unlock time (keeps tier locked/expired)
+      // keep unlockTime for UI but BP card will show expired overlay via isExpired()
+      changed = true;
+    }
+  });
+  if(changed) saveState(state);
+}
+
+// render inventory contents into invList
+function renderInventory(){
+  invList.innerHTML = '';
+  const list = state.cosmetics || [];
+  if(list.length === 0){
+    invList.innerHTML = `<div class="muted text-sm">No cosmetics unlocked yet.</div>`;
+    return;
+  }
+  list.forEach(name => {
+    const el = document.createElement('div');
+    el.className = 'inv-card';
+    el.innerHTML = `
+      <div>
+        <div class="font-semibold">${escapeHtml(name)}</div>
+        <div class="muted text-xs">Equipped: ${state.equipped === name ? 'Yes' : 'No'}</div>
+      </div>
+      <div class="flex gap-2 items-center">
+        <button class="px-3 py-1 rounded bg-[#003a5a] text-sm equipBtn">${state.equipped===name ? 'Equipped' : 'Equip'}</button>
+      </div>
+    `;
+    el.querySelector('.equipBtn').addEventListener('click', ()=>{
+      state.equipped = name;
+      saveState(state);
+      renderInventoryUI();
+      renderAll();
+      smallPing(); vibrate([20]);
+    });
+    invList.appendChild(el);
+  });
+}
+function renderInventoryUI(){
+  // re-render inventory modal list (if open)
+  if(!invModal.classList.contains('hidden')) renderInventory();
+}
+
+/* ================
+   Utilities
+   ================ */
+function msToHMS(ms){
+  if(ms<=0) return '0s';
+  const s = Math.floor(ms/1000);
+  const h = Math.floor(s/3600);
+  const m = Math.floor((s%3600)/60);
+  const sec = s%60;
+  if(h>24) { const d = Math.floor(h/24); return `${d}d`; }
+  if(h>0) return `${h}h ${m}m`;
+  if(m>0) return `${m}m ${sec}s`;
+  return `${sec}s`;
+}
+
+/* ================
+   Boot & refresh
+   ================ */
+function init(){
+  // apply any expired status check (keeps unlockTime but isExpired uses timestamp)
+  expireCheck();
+  saveState(state);
+  renderAll();
+  // refresh countdown labels every 10s if BP modal open
+  setInterval(()=> {
+    if(!bpModal.classList.contains('hidden')) renderBPTrack();
+  }, 10000);
+  // periodic save
+  setInterval(()=> saveState(state), 5000);
+}
+
+init();
+
+/* ================
+   Extra: small UX helpers (open inventory)
+   ================ */
+function openInventoryModal(){
+  renderInventory();
+  invModal.classList.remove('hidden'); invModal.classList.add('flex');
+  document.body.style.overflow = 'hidden';
+}
+closeInv.addEventListener('click', ()=> closeInventoryModal);
+function closeInventoryModal(){ invModal.classList.add('hidden'); document.body.style.overflow = ''; }
+
+/* ================
+   Small initial UI glue: if any tier already unlocked set unlockTimes if missing
+   and if any tier expired keep unlockTime but isExpired will return true
+   ================ */
+(function bootstrapUnlockTimestamps(){
+  BP_TIERS.forEach(t => {
+    if(isUnlocked(t) && !state.bpUnlocks[t.id]){
+      state.bpUnlocks = state.bpUnlocks || {};
+      state.bpUnlocks[t.id] = new Date().toISOString();
+    }
+  });
+  saveState(state);
+})();
+
+</script>
+</body>
+</html>
